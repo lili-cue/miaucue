@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Opcional. Recorre los *.js de la carpeta, calcula el sha256 y sube 'version' solo si el script cambió.
+Opcional. Recorre los *.js de extensiones/, calcula el sha256 y sube 'version' solo si el script cambió.
 Conserva todo lo demás que ya tengas en index.json (enabled, base, idx, desc, category…) y avisa si un idx
 está mal (falta, repetido, o choca con un servidor interno de la app).
 
-Uso:   python3 tools/gen_index.py        (desde la carpeta servidores-remotos)
+Uso:   python3 tools/gen_index.py        (desde la raíz del repo)
 """
 import hashlib, json, os, sys
 
@@ -13,11 +13,12 @@ idx_path = os.path.join(root, "index.json")
 idx = json.load(open(idx_path, encoding="utf-8")) if os.path.exists(idx_path) else {"enabled": True, "servers": {}}
 servers = idx.setdefault("servers", {})
 
-for fn in sorted(os.listdir(root)):
+scripts = os.path.join(root, "extensiones")
+for fn in sorted(os.listdir(scripts)):
     if not fn.endswith(".js"):
         continue
     key = fn[:-3]
-    h = hashlib.sha256(open(os.path.join(root, fn), "rb").read()).hexdigest()
+    h = hashlib.sha256(open(os.path.join(scripts, fn), "rb").read()).hexdigest()
     e = servers.setdefault(key, {"enabled": True, "version": 0, "script": fn})
     e["script"] = fn
     if e.get("sha256") != h:
