@@ -415,7 +415,7 @@ function servers(pageUrl) {
         };
 
         // Fastream: entregar el .m3u8 directo; si falla, queda el embed
-        if (/fastream/i.test(trueembedlink)) {
+        if (false) { // la app saca el .m3u8 de fastream (Fastream.kt)
           var direct = fastreamDirect(trueembedlink);
           if (direct) {
             server.url = direct;
