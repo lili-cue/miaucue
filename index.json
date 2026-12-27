@@ -146,10 +146,10 @@
     },
     "dirma": {
       "enabled": true,
-      "version": 1,
+      "version": 2,
       "script": "dirma.js",
       "name": "Dirma",
-      "base": "https://tioplus.app",
+      "base": "https://www3.seriesmetro.net",
       "idx": 11,
       "letter": "M",
       "desc": "Movies y Series",
