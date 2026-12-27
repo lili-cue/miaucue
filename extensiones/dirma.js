@@ -247,6 +247,35 @@ function detail(pageUrl) {
   return d;
 }
 
+// Busca el .m3u8 en el HTML, desempaquetando eval(function(p,a,c,k,e,d)...) si hace falta
+function findM3u8(html) {
+  var re = /file\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)/;
+  var found = re.exec(html);
+  if (found) return found[1];
+
+  var packed = /\}\('([\s\S]*?)',\s*(\d+),\s*(\d+),\s*'([\s\S]*?)'\.split\('\|'\)/g, p;
+  var chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  while ((p = packed.exec(html)) !== null) {
+    var radix = parseInt(p[2], 10);
+    var words = p[4].split("|");
+    var code = p[1].replace(/\b\w+\b/g, function (w) {
+      var n = 0;
+      for (var i = 0; i < w.length; i++) {
+        var d = chars.indexOf(w.charAt(i));
+        if (d < 0 || d >= radix) return w;
+        n = n * radix + d;
+      }
+      return words[n] ? words[n] : w;
+    }).replace(/\\'/g, "'");
+    found = re.exec(code);
+    if (found) return found[1];
+  }
+  return "";
+}
+
+// El enlace se pide y se reproduce con el mismo User-Agent
+var FASTREAM_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
 // Lee el embed de fastream y devuelve el .m3u8 directo ("" si no lo encuentra)
 function fastreamDirect(embed) {
   try {
@@ -254,33 +283,31 @@ function fastreamDirect(embed) {
     if (page.indexOf("emb.html") !== -1) {
       page = "https://fastream.to/embed-" + page.substring(page.lastIndexOf("/") + 1) + ".html";
     }
-    // Sin User-Agent: la app pone el mismo que usa su reproductor
-    var html = String(http.get(page, {
+    var headers = {
+      "User-Agent": FASTREAM_UA,
       "Referer": "https://fastream.to/",
       "Origin": "https://fastream.to"
-    }) || "");
+    };
+    var html = String(http.get(page, headers) || "");
+    var url = findM3u8(html);
+    if (url) return url;
 
-    var re = /file\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)/;
-    var found = re.exec(html);
-    if (found) return found[1];
-
-    // Desempaqueta eval(function(p,a,c,k,e,d){...}('...',36,316,'a|b|c'.split('|')))
-    var packed = /\}\('([\s\S]*?)',\s*(\d+),\s*(\d+),\s*'([\s\S]*?)'\.split\('\|'\)/g, p;
-    var chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    while ((p = packed.exec(html)) !== null) {
-      var radix = parseInt(p[2], 10);
-      var words = p[4].split("|");
-      var code = p[1].replace(/\b\w+\b/g, function (w) {
-        var n = 0;
-        for (var i = 0; i < w.length; i++) {
-          var d = chars.indexOf(w.charAt(i));
-          if (d < 0 || d >= radix) return w;
-          n = n * radix + d;
-        }
-        return words[n] ? words[n] : w;
-      }).replace(/\\'/g, "'");
-      found = re.exec(code);
-      if (found) return found[1];
+    // Igual que Aniyomi: si hay formulario, enviarlo por POST
+    var form = [], tag, reInput = /<input\b[^>]*>/g;
+    while ((tag = reInput.exec(html)) !== null) {
+      var name = /\sname=["']([^"']*)["']/.exec(tag[0]);
+      var value = /\svalue=["']([^"']*)["']/.exec(tag[0]);
+      if (name) form.push(encodeURIComponent(name[1]) + "=" + encodeURIComponent(value ? value[1] : ""));
+    }
+    if (form.length) {
+      html = String(http.post(page, form.join("&"), {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": FASTREAM_UA,
+        "Referer": "https://fastream.to/",
+        "Origin": "https://fastream.to"
+      }) || "");
+      url = findM3u8(html);
+      if (url) return url;
     }
     log("fastream: sin m3u8 en " + page);
   } catch (e) {
@@ -392,8 +419,9 @@ function servers(pageUrl) {
           var direct = fastreamDirect(trueembedlink);
           if (direct) {
             server.url = direct;
+            server.referer = "https://fastream.to/"; // la app lee "referer", no "headers"
             server.headers = {
-              "Referer": "https://fastream.to/",
+              "User-Agent": FASTREAM_UA,
               "Origin": "https://fastream.to"
             };
           }
