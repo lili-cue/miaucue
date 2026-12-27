@@ -247,6 +247,48 @@ function detail(pageUrl) {
   return d;
 }
 
+// Lee el embed de fastream y devuelve el .m3u8 directo ("" si no lo encuentra)
+function fastreamDirect(embed) {
+  try {
+    var page = embed;
+    if (page.indexOf("emb.html") !== -1) {
+      page = "https://fastream.to/embed-" + page.substring(page.lastIndexOf("/") + 1) + ".html";
+    }
+    // Sin User-Agent: la app pone el mismo que usa su reproductor
+    var html = String(http.get(page, {
+      "Referer": "https://fastream.to/",
+      "Origin": "https://fastream.to"
+    }) || "");
+
+    var re = /file\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)/;
+    var found = re.exec(html);
+    if (found) return found[1];
+
+    // Desempaqueta eval(function(p,a,c,k,e,d){...}('...',36,316,'a|b|c'.split('|')))
+    var packed = /\}\('([\s\S]*?)',\s*(\d+),\s*(\d+),\s*'([\s\S]*?)'\.split\('\|'\)/g, p;
+    var chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    while ((p = packed.exec(html)) !== null) {
+      var radix = parseInt(p[2], 10);
+      var words = p[4].split("|");
+      var code = p[1].replace(/\b\w+\b/g, function (w) {
+        var n = 0;
+        for (var i = 0; i < w.length; i++) {
+          var d = chars.indexOf(w.charAt(i));
+          if (d < 0 || d >= radix) return w;
+          n = n * radix + d;
+        }
+        return words[n] ? words[n] : w;
+      }).replace(/\\'/g, "'");
+      found = re.exec(code);
+      if (found) return found[1];
+    }
+    log("fastream: sin m3u8 en " + page);
+  } catch (e) {
+    log("fastream error: " + e);
+  }
+  return "";
+}
+
 function servers(pageUrl) {
   var html = get(pageUrl);
   var out = [];
@@ -339,11 +381,25 @@ function servers(pageUrl) {
 
       if (trueembedlink) {
         var lang = optIdx ? (langs[optIdx] || "") : "";
-        out.push({
+        var server = {
           url: trueembedlink,
           lang: lang || undefined,
           name: "SeriesMetro" + (lang ? " - " + lang : "")
-        });
+        };
+
+        // Fastream: entregar el .m3u8 directo; si falla, queda el embed
+        if (/fastream/i.test(trueembedlink)) {
+          var direct = fastreamDirect(trueembedlink);
+          if (direct) {
+            server.url = direct;
+            server.headers = {
+              "Referer": "https://fastream.to/",
+              "Origin": "https://fastream.to"
+            };
+          }
+        }
+
+        out.push(server);
       } else {
         log("trembed sin URL (" + iframeUrl + "): " + inner.substring(0, 600));
       }
