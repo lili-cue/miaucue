@@ -66,28 +66,73 @@ function parseCardList(html) {
   var m, cre = /<div[^>]*class="[^"]*movie-card[^"]*"[^>]*>([\s\S]*?)(?=<div[^>]*class="[^"]*movie-card|$)/g;
   while ((m = cre.exec(html)) !== null) {
     var block = m[1];
-    var um = /href="((?:https?:\/\/[^"\/]+)?\/(?:pelicula|serie)\/[^"]+)"/.exec(block);
+    var um = /href="((?:https?:\/\/[^"\/]+)?\/(?:pelicula|serie|anime)\/[^"]+)"/.exec(block);
     if (!um) continue;
     var url = abs(um[1]);
     var im = /<img[^>]*(?:src|data-src)="(https:\/\/[^"]+)"[^>]*>/.exec(block);
     var rm = /absolute top-2 right-2[^"]*"[^>]*>([^<]+)</.exec(block);
     var tm = /<h3[^>]*>([^<]+)<\/h3>/.exec(block);
-    var isSerie = url.indexOf("/serie/") >= 0;
+    var isAnime = url.indexOf("/anime/") >= 0;
+    var isSerie = isAnime || url.indexOf("/serie/") >= 0;
     out.push({
       url: url,
       image: im ? im[1] : "",
       title: tm ? clean(tm[1]) : "Sin título",
       rating: rm ? clean(rm[1]) : "",
-      type: isSerie ? "Serie" : "Película",
+      type: isAnime ? "Anime" : (isSerie ? "Serie" : "Película"),
       kind: isSerie ? "serie" : "movie"
     });
   }
   return out;
 }
 
-function list(page) {
+function navOptions(html, path, todos) {
+  var re = new RegExp('href="(?:https?://[^"/]+)?/' + path + '/([a-z0-9-]+)"[^>]*>([\\s\\S]*?)</a>', "g");
+  var opts = [{ value: "", name: todos }], seen = {}, m;
+  while ((m = re.exec(html)) !== null) {
+    if (seen[m[1]]) continue;
+    seen[m[1]] = true;
+    opts.push({ value: m[1], name: clean(m[2]).replace(/^[^0-9A-Za-zÁÉÍÓÚÑáéíóúñ]+/, "") || m[1] });
+  }
+  if (opts.length < 2) throw new Error("Omega: no encontré opciones de /" + path + " (¿cambió el HTML?)");
+  return opts;
+}
+
+function filters() {
+  var html = get(BASE + "/");
+  return [
+    { type: "note", label: "Género tiene prioridad sobre Año, y ambos sobre Orden. La búsqueda ignora los filtros" },
+    { type: "select", key: "categoria", label: "Tipo", options: [
+      { value: "", name: "Todos" },
+      { value: "peliculas", name: "Películas" },
+      { value: "series", name: "Series" },
+      { value: "animes", name: "Animes" }
+    ] },
+    { type: "select", key: "orden", label: "Orden", options: [
+      { value: "", name: "Recientes" },
+      { value: "populares", name: "Populares" }
+    ] },
+    { type: "select", key: "genero", label: "Género", options: navOptions(html, "generos", "Todos") },
+    { type: "select", key: "fecha", label: "Año", options: navOptions(html, "year", "Todos") }
+  ];
+}
+
+function list(page, f) {
   page = page || 1;
-  return parseCardList(get(page <= 1 ? BASE + "/peliculas" : BASE + "/peliculas?page=" + page));
+  var o = (typeof f === "string") ? { genero: f } : (f || {});
+  var path;
+  if (o.genero) path = "/generos/" + encodeURIComponent(o.genero);
+  else if (o.fecha) path = "/year/" + encodeURIComponent(o.fecha);
+  else path = "/" + (o.categoria || "peliculas") + (o.orden ? "/" + o.orden : "");
+
+  var cards = parseCardList(get(BASE + path + (page > 1 ? "?page=" + page : "")));
+
+  // Las páginas de género y año mezclan tipos: se filtra aquí
+  if ((o.genero || o.fecha) && o.categoria) {
+    var seg = "/" + o.categoria.slice(0, -1) + "/"; // /pelicula/, /serie/, /anime/
+    cards = cards.filter(function (c) { return c.url.indexOf(seg) >= 0; });
+  }
+  return cards;
 }
 
 function search(query, page) {
@@ -98,7 +143,7 @@ function search(query, page) {
 function detail(pageUrl) {
   var base = String(pageUrl).split("#")[0];
   var html = get(base), m;
-  var isSerie = base.indexOf("/serie/") >= 0;
+  var isSerie = /\/(serie|anime)\//.test(base);
   var d = { isSeries: isSerie };
 
   m = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html);
@@ -133,7 +178,7 @@ function detail(pageUrl) {
 
   var episodes = [];
   if (isSerie) {
-    var re = /<a href="(\/serie\/[^"#]+)#s(\d+)-e(\d+)"[^>]*data-episode-link[^>]*>[\s\S]*?<span[^>]*class="[^"]*text-blue-100[^"]*"[^>]*>([^<]*)<\/span>/g;
+    var re = /<a href="(?:https?:\/\/[^"\/]+)?(\/(?:serie|anime)\/[^"#]+)#s(\d+)-e(\d+)"[^>]*data-episode-link[^>]*>[\s\S]*?<span[^>]*class="[^"]*text-blue-100[^"]*"[^>]*>([^<]*)<\/span>/g;
     var seenEp = {};
     while ((m = re.exec(html)) !== null) {
       var key = m[2] + "x" + m[3];
@@ -142,13 +187,20 @@ function detail(pageUrl) {
       episodes.push({ url: BASE + m[1] + "#s" + m[2] + "-e" + m[3], season: m[2], episode: m[3], title: clean(m[4]) || ("Episodio " + m[3]), image: "" });
     }
     if (!episodes.length) {
-      var re2 = /<a href="(\/serie\/[^"]+\/temporada\/(\d+)\/capitulo\/(\d+))"[^>]*>[\s\S]*?<span[^>]*class="[^"]*text-blue-100[^"]*"[^>]*>([^<]+)<\/span>/g;
+      var re2 = /<a href="(\/(?:serie|anime)\/[^"]+\/temporada\/(\d+)\/capitulo\/(\d+))"[^>]*>[\s\S]*?<span[^>]*class="[^"]*text-blue-100[^"]*"[^>]*>([^<]+)<\/span>/g;
       while ((m = re2.exec(html)) !== null) {
         episodes.push({ url: BASE + m[1], season: m[2], episode: m[3], title: clean(m[4]), image: "" });
       }
     }
   } else {
     episodes.push({ url: base, title: "Película Completa", season: "1", episode: "1", image: d.poster || "" });
+  } 
+  if (isSerie) {
+    for (var t = 0; t < episodes.length; t++) {
+      var ep = episodes[t];
+      var extra = ep.title.replace(/(episodio|cap[ií]tulo)\s*\d+|\d+x\d+/ig, "").replace(/^[\s\-–—:|·.]+|[\s\-–—:|·.]+$/g, "");
+      ep.title = ep.season + "x" + ep.episode + (extra ? " " + extra : "");
+    }
   }
   d.episodes = episodes;
   return d;
@@ -274,7 +326,7 @@ function servers(episodeUrl) {
   var base = String(episodeUrl).split("#")[0];
   var hm = /#s(\d+)-e(\d+)/.exec(String(episodeUrl));
   var season = hm ? hm[1] : "1", episode = hm ? hm[2] : "1";
-  var tm = /\/(serie|pelicula)\/([^\/?#]+)/.exec(base);
+  var tm = /\/(serie|pelicula|anime)\/([^\/?#]+)/.exec(base);
   if (!tm) { dbg("Omega: URL no reconocida " + episodeUrl); throw new Error(DBG.join(" | ")); }
 
   var paths = [];
@@ -289,7 +341,7 @@ function servers(episodeUrl) {
   }
 
   var api = BASE + "/api/episodio/" + tm[1] + "/" + encodeURIComponent(tm[2]) +
-            (tm[1] === "serie" ? "/" + season + "/" + episode : "");
+            (tm[1] !== "pelicula" ? "/" + season + "/" + episode : "");
   var body = http.get(api, xhrHeaders(base));
   if (body) {
     try {
