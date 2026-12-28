@@ -90,12 +90,22 @@ function list(page) {
 }
 
 function search(query, page) {
-  if (page && page > 1) return [];
-  var url = BASE + "/?s=" + encodeURIComponent(query);
-  var html = get(url);
-  var sec = /<div[^>]*id="aa-movies"[^>]*>([\s\S]*?)<\/div>/.exec(html);
-  var body = sec ? sec[1] : html;
-  return parseCards(body);
+  page = page || 1;
+  var url = BASE + (page > 1 ? "/page/" + page + "/" : "/") + "?s=" + encodeURIComponent(query);
+  var html;
+  try {
+    html = get(url);
+  } catch (e) {
+    if (page > 1) return []; // no hay más páginas
+    throw e;
+  }
+  // Desde #aa-movies hasta el final del contenido principal
+  var start = html.indexOf('id="aa-movies"');
+  if (start >= 0) {
+    var end = html.indexOf("</main>", start);
+    html = html.substring(start, end > 0 ? end : html.length);
+  }
+  return parseCards(html);
 }
 
 function detail(pageUrl) {
