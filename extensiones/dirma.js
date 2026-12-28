@@ -109,14 +109,13 @@ function search(query, page) {
 }
 
 // ============================================================================
-// DETAIL — estilo Delta: separa temporadas correctamente
+// DETAIL CORREGIDO - Devuelve d.seasons agrupadas igual que Delta
 // ============================================================================
 function detail(pageUrl) {
   var html = get(pageUrl);
   var d = {}, m;
   var movie = isMovie(pageUrl);
 
-  // --- Metadatos básicos ---
   m = /<h1[^>]*class="[^"]*entry-title[^"]*"[^>]*>([\s\S]*?)<\/h1>/.exec(html);
   d.title = m ? clean(m[1].replace(/<[^>]+>/g, "")) : "";
 
@@ -136,7 +135,6 @@ function detail(pageUrl) {
     if (ps.length) d.synopsis = ps.join("\n\n");
   }
 
-  // --- Poster y banner ---
   var artM = /<article[^>]*class="[^"]*post[^"]*"[^>]*>([\s\S]*?)<\/article>/.exec(html);
   if (artM) {
     var posterBlock = /<div[^>]*class="[^"]*post-thumbnail[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(artM[1]);
@@ -147,7 +145,6 @@ function detail(pageUrl) {
   var bgM = /<div[^>]*class="[^"]*bghd[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(html);
   d.banner = bgM ? getImage(bgM[1]) : (d.poster || "");
 
-  // --- Géneros ---
   var genres = [], g;
   var gblock = /<span[^>]*class="[^"]*genres[^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(html);
   if (gblock) {
@@ -156,54 +153,48 @@ function detail(pageUrl) {
   }
   if (genres.length) d.genres = genres.join(", ");
 
-  // --- Película ---
+  // Si es película
   if (movie) {
     d.isSeries = false;
     d.episodes = [{ url: pageUrl, title: "Película Completa" }];
     return d;
   }
 
-  // ==========================================================================
-  // SERIE — aquí está el fix principal (estilo Delta)
-  // ==========================================================================
+  // Si es serie
   d.isSeries = true;
 
-  // 1) Slug de la serie: /serie/el-nuevo-empleado/ -> "el-nuevo-empleado"
+  // Slug de la serie
   var slug = "";
   var slugM = /\/serie\/([^\/?#]+)/.exec(pageUrl);
   if (slugM) slug = slugM[1];
 
-  // 2) Temporadas: leer todos los data-season y deduplicar/ordenar
+  // Temporadas disponibles
   var seasons = [], tm, sre = /data-season="(\d+)"/g;
   while ((tm = sre.exec(html)) !== null) {
     if (seasons.indexOf(tm[1]) === -1) seasons.push(tm[1]);
   }
   seasons.sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); });
 
-  // 3) data-post (ID de la serie para el AJAX)
+  // ID del post para AJAX
   var dataPost = null;
   var dpm = /data-post="(\d+)"/.exec(html);
   if (dpm) dataPost = dpm[1];
 
-  // 4) Parser de episodios (sirve para HTML inicial y para respuesta AJAX)
+  // Función para parsear episodios de cualquier HTML
   function parseEpisodes(src, defaultSeason) {
     var list = [];
     var ae, aeRe = /<article[^>]*class="[^"]*episodes[^"]*"[^>]*>([\s\S]*?)<\/article>/g;
     while ((ae = aeRe.exec(src)) !== null) {
       var b = ae[1];
-
       var hm = /<a[^>]+href="([^"]+)"[^>]*class="[^"]*lnk-blk[^"]*"[^>]*>/.exec(b)
             || /<a[^>]+class="[^"]*lnk-blk[^"]*"[^>]*href="([^"]+)"/.exec(b);
-
       var nm = /<span[^>]*class="[^"]*num-epi[^"]*"[^>]*>(\d+)x(\d+)<\/span>/.exec(b);
       var tt = /<h2[^>]*class="[^"]*entry-title[^"]*"[^>]*>([\s\S]*?)<\/h2>/.exec(b);
-
       if (!hm && !nm) continue;
 
       var sNum = nm ? nm[1] : (defaultSeason || "1");
       var eNum = nm ? nm[2] : null;
 
-      // URL: del href, o construida con el patrón de SeriesMetro (estilo Delta)
       var url;
       if (hm && hm[1]) {
         url = abs(hm[1]);
@@ -224,27 +215,26 @@ function detail(pageUrl) {
     return list;
   }
 
-  // 5) Episodios del HTML inicial (normalmente temporada 1)
+  // Episodios presentes en el HTML inicial
   var epsInHtml = parseEpisodes(html, seasons[0] || "1");
 
-  // 6) Recorrer todas las temporadas
+  // Construir seasonsOut (Estructura idéntica a Delta)
   var seasonsOut = [];
 
   for (var s = 0; s < seasons.length; s++) {
     var seasonNum = String(seasons[s]);
     var epList = [];
 
-    // 6a) Buscar en el HTML inicial
+    // Buscar episodios de esta temporada en el HTML
     for (var k = 0; k < epsInHtml.length; k++) {
       if (String(epsInHtml[k].season) === seasonNum) epList.push(epsInHtml[k]);
     }
 
-    // 6b) Si no hay episodios de esta temporada en el HTML, pedir por AJAX
+    // Si no hay, pedir al AJAX
     if (epList.length === 0 && dataPost) {
       var ajaxBody = "action=action_select_season"
                    + "&season=" + encodeURIComponent(seasonNum)
                    + "&post=" + encodeURIComponent(dataPost);
-
       var resp = "";
       try {
         resp = post(BASE + "/wp-admin/admin-ajax.php", ajaxBody, {
@@ -259,7 +249,6 @@ function detail(pageUrl) {
       }
 
       if (resp) {
-        // Algunos temas devuelven JSON con {html:"..."}; otros HTML plano.
         var ajaxHtml = resp;
         var trimmed = resp.replace(/^\s+|\s+$/g, "");
         if (trimmed.charAt(0) === "{" || trimmed.charAt(0) === "[") {
@@ -267,7 +256,7 @@ function detail(pageUrl) {
             var j = JSON.parse(trimmed);
             if (j && typeof j.html === "string") ajaxHtml = j.html;
             else if (j && typeof j.data === "string") ajaxHtml = j.data;
-          } catch (e2) { /* no era JSON, usar tal cual */ }
+          } catch (e2) {}
         }
 
         var parsed = parseEpisodes(ajaxHtml, seasonNum);
@@ -275,22 +264,15 @@ function detail(pageUrl) {
           parsed[p].season = seasonNum;
           epList.push(parsed[p]);
         }
-
-        // Diagnóstico
-        if (parsed.length === 0) {
-          log("AJAX season " + seasonNum + " devolvió HTML sin episodios parseables (len=" + resp.length + ")");
-        }
-      } else {
-        log("AJAX season " + seasonNum + " respuesta vacía");
       }
     }
 
-    // 6c) Ordenar por número de episodio
+    // Ordenar por episodio
     epList.sort(function (a, b) {
       return parseInt(a.episode || "0", 10) - parseInt(b.episode || "0", 10);
     });
 
-    // 6d) Normalizar salida
+    // Armar episodios finales
     var eps = [];
     for (var j2 = 0; j2 < epList.length; j2++) {
       var e = epList[j2];
@@ -305,19 +287,18 @@ function detail(pageUrl) {
 
     if (eps.length) {
       seasonsOut.push({ title: "Temporada " + seasonNum, episodes: eps });
-    } else {
-      log("Temporada " + seasonNum + " sin episodios (dataPost=" + dataPost + ")");
     }
   }
 
+  // CLAVE: Solo devolver seasons en series, NO episodes
   d.seasons = seasonsOut;
+  delete d.episodes;
   return d;
 }
 
 // ============================================================================
-// PLAYER / SERVERS — igual que antes (sin cambios necesarios)
+// PLAYER / SERVERS (Igual que antes)
 // ============================================================================
-
 function findM3u8(html) {
   var re = /file\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)/;
   var found = re.exec(html);
@@ -376,10 +357,7 @@ function fastreamDirect(embed) {
       url = findM3u8(html);
       if (url) return url;
     }
-    log("fastream: sin m3u8 en " + page);
-  } catch (e) {
-    log("fastream error: " + e);
-  }
+  } catch (e) {}
   return "";
 }
 
@@ -475,31 +453,13 @@ function servers(pageUrl) {
 
       if (trueembedlink) {
         var lang = optIdx ? (langs[optIdx] || "") : "";
-        var server = {
+        out.push({
           url: trueembedlink,
           lang: lang || undefined,
           name: "SeriesMetro" + (lang ? " - " + lang : "")
-        };
-
-        if (false) {
-          var direct = fastreamDirect(trueembedlink);
-          if (direct) {
-            server.url = direct;
-            server.referer = "https://fastream.to/";
-            server.headers = {
-              "User-Agent": FASTREAM_UA,
-              "Origin": "https://fastream.to"
-            };
-          }
-        }
-
-        out.push(server);
-      } else {
-        log("trembed sin URL (" + iframeUrl + "): " + inner.substring(0, 600));
+        });
       }
-    } catch (e) {
-      log("iframe error (" + iframeUrl + "): " + e);
-    }
+    } catch (e) {}
   }
 
   return out;
