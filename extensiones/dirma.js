@@ -181,6 +181,7 @@ function detail(pageUrl) {
       epsInHtml.push({
         url: abs(hm[1]),
         title: title,
+        image: getImage(b),
         number: String(eNum),
         season: String(sNum)
       });
@@ -188,18 +189,9 @@ function detail(pageUrl) {
   }
 
   var seasonsOut = [];
-  var allEps = [];
 
-  if (seasons.length === 0 && epsInHtml.length > 0) {
-    seasonsOut.push({
-      season: parseInt(epsInHtml[0].season, 10),
-      episodes: epsInHtml,
-      episodeCount: epsInHtml.length
-    });
-    d.seasons = seasonsOut;
-    d.episodes = epsInHtml;
-    return d;
-  }
+  // Mismo formato que Delta: seasons [{ title, episodes }] y sin d.episodes
+  if (seasons.length === 0 && epsInHtml.length > 0) seasons.push(epsInHtml[0].season);
 
   for (var s = 0; s < seasons.length; s++) {
     var seasonNum = seasons[s];
@@ -236,6 +228,7 @@ function detail(pageUrl) {
           epList.push({
             url: abs(hm2[1]),
             title: title2,
+            image: getImage(b2),
             number: String(eNum2),
             season: String(sNum2)
           });
@@ -244,16 +237,15 @@ function detail(pageUrl) {
     }
 
     epList.sort(function (a, b) { return parseInt(a.number, 10) - parseInt(b.number, 10); });
-    seasonsOut.push({
-      season: parseInt(seasonNum, 10),
-      episodes: epList,
-      episodeCount: epList.length
-    });
-    allEps = allEps.concat(epList);
+    var eps = [];
+    for (var j = 0; j < epList.length; j++) {
+      var e = epList[j];
+      eps.push({ url: e.url, title: e.title, image: e.image || d.poster, season: e.season, episode: e.number });
+    }
+    if (eps.length) seasonsOut.push({ title: "Temporada " + seasonNum, episodes: eps });
   }
 
   d.seasons = seasonsOut;
-  d.episodes = allEps;
   return d;
 }
 
