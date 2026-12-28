@@ -1,23 +1,57 @@
-/*
- * Epsilon — JKAnime
- * Funciones que la app llama:  list(page) · search(query) · detail(url) · episodes(url, image) · servers(episodeUrl)
- * Disponibles: http.get(url, headers) · http.post(url, body, headers) · http.status()
- *              util.b64decode(s) · util.htmlDecode(s) · log(msg) · CONFIG (la entrada de este server en index.json)
- * Escribe en ES5 (var / function) y usa [\s\S] en vez de . con la bandera s.
- */
-
 var BASE = (CONFIG.base || "https://jkanime.net").replace(/\/+$/, "");
 var EPS_PER_PAGE = 16;
 
 function clean(s) { return util.htmlDecode(String(s || "")).replace(/^\s+|\s+$/g, ""); }
 
-// ───────────── Lista principal ─────────────
-function list(page) {
-  var url = (page <= 1) ? BASE + "/directorio" : BASE + "/directorio?p=" + page;
+var FILTROS = [
+  ["filtro", "Ordenar por"], ["genero", "Género"], ["letra", "Letra"], ["demografia", "Demografía"],
+  ["categoria", "Categoría"], ["tipo", "Tipo"], ["estado", "Estado"], ["fecha", "Año"],
+  ["temporada", "Temporada"], ["orden", "Orden"]
+];
+var OCULTOS = { "hentai": true };
+
+function readOptions(html, name) {
+  var sel = new RegExp("<select[^>]*name=[\"']" + name + "[\"'][^>]*>([\\s\\S]*?)<\\/select>", "i").exec(html);
+  if (!sel) return null;
+  var vacia = null, opts = [], m;
+  var re = /<option([^>]*)>([^<]*)<\/option>/g;
+  while ((m = re.exec(sel[1])) !== null) {
+    var vm = /value\s*=\s*["']([^"']*)["']/.exec(m[1]);
+    var text = clean(m[2]);
+    var value = vm ? clean(vm[1]) : text;
+    if (OCULTOS[value]) continue;
+    if (value === "") vacia = { value: "", name: text };
+    else opts.push({ value: value, name: text || value });
+  }
+  if (!opts.length) return null;
+  opts.unshift(vacia || { value: "", name: "Todos" });
+  return opts;
+}
+
+function filters() {
+  var html = http.get(BASE + "/directorio");
+  var out = [{ type: "note", label: "La búsqueda por texto ignora los filtros" }];
+  for (var i = 0; i < FILTROS.length; i++) {
+    var opts = readOptions(html, FILTROS[i][0]);
+    if (opts) out.push({ type: "select", key: FILTROS[i][0], label: FILTROS[i][1], options: opts });
+  }
+  if (out.length === 1) throw new Error("Epsilon: no encontré filtros en /directorio (HTTP " + http.status() + ")");
+  return out;
+}
+
+function list(page, f) {
+  page = page || 1;
+  var o = (typeof f === "string") ? { genero: f } : (f || {});
+  var q = [];
+  for (var k = 0; k < FILTROS.length; k++) {
+    var key = FILTROS[k][0];
+    if (o[key]) q.push(key + "=" + encodeURIComponent(o[key]));
+  }
+  if (page > 1) q.push("p=" + page);
+  var url = BASE + "/directorio" + (q.length ? "?" + q.join("&") : "");
   var html = http.get(url);
   var out = [];
 
-  // Intento 1: var animes = {...}
   var m = /var\s+animes\s*=\s*(\{[\s\S]*?\});/.exec(html);
   if (m) {
     try {
@@ -31,7 +65,6 @@ function list(page) {
     } catch (e) { log("JSON animes falló: " + e); }
   }
 
-  // Intento 2: cards HTML
   var re = /<div[^>]+class="[^"]*anime__item[^"]*"[^>]*>[\s\S]*?<a\s+href="(https?:\/\/[^"]+\/)"[^>]*>[\s\S]*?data-setbg="([^"]+)"[\s\S]*?<h5[^>]*><a[^>]+>([^<]+)<\/a><\/h5>[\s\S]*?<li>([^<]*)<\/li>/g;
   var c;
   while ((c = re.exec(html)) !== null) {
@@ -40,7 +73,6 @@ function list(page) {
   return out;
 }
 
-// ───────────── Búsqueda ─────────────
 function search(query) {
   var html = http.get(BASE + "/buscar/" + encodeURIComponent(query) + "/");
   var re = /<div class="col-lg-2 col-md-6 col-sm-6"[^>]*>\s*<div class="anime__item">\s*<a\s+href="(https?:\/\/[^"]+\/)"[^>]*>[\s\S]*?data-setbg="([^"]+)"[\s\S]*?<li>([^<]+)<\/li>[\s\S]*?<h5><a[^>]+>([^<]+)<\/a><\/h5>/g;
@@ -51,7 +83,6 @@ function search(query) {
   return out;
 }
 
-// ───────────── Detalle ─────────────
 function detail(animeUrl) {
   var html = http.get(animeUrl);
   var d = {}, m;
@@ -74,7 +105,6 @@ function detail(animeUrl) {
   return d;
 }
 
-// ───────────── Episodios (AJAX) ─────────────
 function extractAnimeId(html) {
   var m = /data-anime="(\d+)"/.exec(html);
   if (m) return m[1];
@@ -148,7 +178,6 @@ function episodes(animeUrl, animeImage) {
   return all;
 }
 
-// ───────────── Servidores de video ─────────────
 function sanitize(u) {
   if (!u) return null;
   u = String(u).replace(/^\s+|\s+$/g, "");
