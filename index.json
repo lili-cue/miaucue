@@ -28,7 +28,7 @@
     },
     "epsilon": {
       "enabled": true,
-      "version": 1,
+      "version": 2,
       "script": "epsilon.js",
       "name": "Epsilon",
       "base": "https://jkanime.net",
