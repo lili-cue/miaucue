@@ -111,6 +111,18 @@ function search(query, page) {
 // ============================================================================
 // DETAIL CORREGIDO - Devuelve d.seasons agrupadas igual que Delta
 // ============================================================================
+// La app saca la temporada del TÍTULO (formato "2x5"); el campo "season" lo ignora.
+function epTitle(season, episode, raw, serie) {
+  var extra = String(raw || "");
+  if (serie) extra = extra.split(serie).join("");
+  extra = trim(extra
+    .replace(/temporada\s*\d+/ig, "")
+    .replace(/(cap[ií]tulo|episodio)\s*\d+/ig, "")
+    .replace(/\d+x\d+/ig, ""))
+    .replace(/^[\s\-–—:|·.]+|[\s\-–—:|·.]+$/g, "");
+  return season + "x" + episode + (extra ? " " + extra : "");
+}
+
 function detail(pageUrl) {
   var html = get(pageUrl);
   var d = {}, m;
@@ -278,7 +290,7 @@ function detail(pageUrl) {
       var e = epList[j2];
       eps.push({
         url: e.url,
-        title: e.title,
+        title: epTitle(seasonNum, e.episode, e.title, d.title),
         image: e.image || d.poster || "",
         season: seasonNum,
         episode: String(e.episode)
