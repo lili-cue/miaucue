@@ -146,7 +146,7 @@
     },
     "dirma": {
       "enabled": true,
-      "version": 9,
+      "version": 10,
       "script": "dirma.js",
       "name": "Dirma",
       "base": "https://www3.seriesmetro.net",
