@@ -1,5 +1,5 @@
 {
-  "version": "1.1",
+  "version": "8.2",
   "apk": "https://raw.githubusercontent.com/lili-cue/miaucue/main/Update/app.apk",
   "notes": ["Nueva pantalla de actualización", "Corrección de errores"],
   "maintenance": false
