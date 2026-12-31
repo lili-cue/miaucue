@@ -1,6 +1,9 @@
 {
-  "version": "8.2",
+  "version": "8.1",
   "apk": "https://raw.githubusercontent.com/lili-cue/miaucue/main/Update/app.apk",
-  "notes": ["Nueva pantalla de actualización", "Corrección de errores"],
+  "notes": [
+    "Nueva pantalla de actualización",
+    "Corrección de errores"
+  ],
   "maintenance": false
 }
