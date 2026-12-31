@@ -1,6 +1,6 @@
 {
   "version": "8.1",
-  "apk": "https://raw.githubusercontent.com/lili-cue/miaucue/main/Update/app.apk",
+  "apk": "https://github.com/lili-cue/miaucue/raw/refs/heads/main/Update/MiauCue-v8.1-kt-m3e.apk",
   "notes": [
     "Nueva pantalla de actualización",
     "Corrección de errores"
